@@ -11,10 +11,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace AbarrotesControl.Api.Controllers;
 
 // RN-17: los registros no admiten PUT ni DELETE.
+[Microsoft.AspNetCore.Authorization.Authorize(Roles = "Administrador,Vendedor")]
 [ApiController]
 [Route("api/ventas")]
 public class VentasController(IVentaService service, IMapper mapper,
-    IValidator<CrearVentaDto> validator, IConfiguration configuration,
+    IValidator<CrearVentaDto> validator, AbarrotesControl.Core.Interfaces.IUsuarioActual usuarioActual,
     IValidator<VentaQueryFilter> filtroValidator, IValidator<int> idValidator) : ControllerBase
 {
     [HttpGet]
@@ -37,6 +38,7 @@ public class VentasController(IVentaService service, IMapper mapper,
         return Ok(new ApiResponse<VentaDto>(await service.GetByIdAsync(id)));
     }
 
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Vendedor")]
     [HttpPost]
     public async Task<IActionResult> Post(CrearVentaDto dto)
     {
@@ -45,7 +47,7 @@ public class VentasController(IVentaService service, IMapper mapper,
             throw new BusinessException("Error de validación", details:
                 validation.Errors.Select(e => new { field = e.PropertyName, error = e.ErrorMessage }));
         var venta = mapper.Map<Venta>(dto);
-        venta.UsuarioId = int.Parse(configuration["UsuarioSemillaId"] ?? "0");
+        venta.UsuarioId = usuarioActual.Id;
         venta.FechaVenta = DateTime.Now;
         var resultado = await service.InsertAsync(venta);
         return CreatedAtAction(nameof(GetById), new { id = resultado.Id }, new ApiResponse<VentaDto>(resultado));

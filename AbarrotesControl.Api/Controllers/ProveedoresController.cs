@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace AbarrotesControl.Api.Controllers;
 
+[Microsoft.AspNetCore.Authorization.Authorize(Roles = "Administrador,Almacen")]
 [ApiController]
 [Route("api/proveedores")]
 public class ProveedoresController(IProveedorService proveedores, IMapper mapper) : ControllerBase

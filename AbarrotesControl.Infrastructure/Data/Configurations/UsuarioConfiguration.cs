@@ -16,6 +16,7 @@ public class UsuarioConfiguration : IEntityTypeConfiguration<Usuario>
         builder.Property(x => x.PasswordHash).HasColumnName("password_hash").HasMaxLength(255);
         builder.Property(x => x.Rol).HasColumnName("rol").HasMaxLength(20);
         builder.Property(x => x.Activo).HasColumnName("activo").HasColumnType("tinyint(1)");
+        builder.Property(x => x.VersionSesion).HasColumnName("version_sesion");
         builder.HasIndex(x => x.Email).IsUnique();
     }
 }

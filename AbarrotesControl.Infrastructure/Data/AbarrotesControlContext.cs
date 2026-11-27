@@ -28,4 +28,14 @@ public partial class AbarrotesControlContext : DbContext
         base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
     }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        var historicoModificado = ChangeTracker.Entries().Any(entry =>
+            entry.State is EntityState.Modified or EntityState.Deleted &&
+            entry.Entity is EntradaMercaderia or DetalleEntrada or Venta or DetalleVenta or AjusteStock or MovimientoStock);
+        if (historicoModificado)
+            throw new AbarrotesControl.Core.Exceptions.BusinessException("Los registros históricos son inmutables.", System.Net.HttpStatusCode.Conflict);
+        return base.SaveChangesAsync(cancellationToken);
+    }
 }

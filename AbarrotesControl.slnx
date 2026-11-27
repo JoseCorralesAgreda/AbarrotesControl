@@ -3,4 +3,5 @@
   <Project Path="AbarrotesControl.Core/AbarrotesControl.Core.csproj" />
   <Project Path="AbarrotesControl.Infrastructure/AbarrotesControl.Infrastructure.csproj" />
   <Project Path="AbarrotesControl.Services/AbarrotesControl.Services.csproj" />
+  <Project Path="AbarrotesControl.Tests/AbarrotesControl.Tests.csproj" />
 </Solution>

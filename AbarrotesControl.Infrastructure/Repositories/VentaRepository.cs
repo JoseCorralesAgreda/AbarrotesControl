@@ -10,12 +10,12 @@ namespace AbarrotesControl.Infrastructure.Repositories;
 
 public class VentaRepository(AbarrotesControlContext context) : BaseRepository<Venta>(context), IVentaRepository
 {
-    public Task<Venta?> GetByIdAsync(int id) => context.Ventas.AsNoTracking()
+    public Task<Venta?> GetByIdAsync(int id) => Context.Ventas.AsNoTracking()
         .Include(x => x.Detalles).ThenInclude(x => x.Producto).FirstOrDefaultAsync(x => x.Id == id);
 
     public Task<List<Venta>> GetAllAsync(VentaQueryFilter filtro)
     {
-        var query = context.Ventas.AsNoTracking()
+        var query = Context.Ventas.AsNoTracking()
             .Include(x => x.Detalles).ThenInclude(x => x.Producto).AsQueryable();
         if (filtro.Desde.HasValue)
         {
@@ -33,21 +33,36 @@ public class VentaRepository(AbarrotesControlContext context) : BaseRepository<V
     public async Task<Venta> InsertAsync(Venta venta)
     {
         // RN-15: guardar venta, descuento de stock y movimientos en una transacción.
-        await using var transaction = await context.Database.BeginTransactionAsync();
+        await using var transaction = await Context.Database.BeginTransactionAsync();
         try
         {
-            context.Ventas.Add(venta);
-            await context.SaveChangesAsync();
+            var hoy = DateOnly.FromDateTime(DateTime.Today);
+            foreach (var detalle in venta.Detalles.OrderBy(x => x.ProductoId))
+            {
+                var producto = (await Context.Productos.FromSqlInterpolated($"SELECT * FROM productos WHERE id = {detalle.ProductoId} FOR UPDATE").AsNoTracking().ToListAsync()).SingleOrDefault();
+                if (producto is null || !producto.Activo)
+                    throw new BusinessException("Producto inexistente o inactivo.", HttpStatusCode.NotFound);
+                if (producto.FechaVencimiento < hoy || producto.StockActual < detalle.Cantidad)
+                    throw new BusinessException("Producto vencido o stock insuficiente.", HttpStatusCode.Conflict);
+                detalle.PrecioUnitario = producto.PrecioVenta;
+                detalle.Subtotal = detalle.Cantidad * producto.PrecioVenta;
+                if (detalle.Subtotal > 9999999999.99m)
+                    throw new BusinessException("El subtotal supera el importe permitido.");
+            }
+            venta.Total = venta.Detalles.Sum(x => x.Subtotal);
+            if (venta.Total > 9999999999.99m) throw new BusinessException("El total supera el importe permitido.");
+            Context.Ventas.Add(venta);
+            await Context.SaveChangesAsync();
             foreach (var detalle in venta.Detalles.OrderBy(x => x.ProductoId))
             {
                 // RN-15: descontar stock atómicamente solo si hay existencias suficientes.
-                var actualizados = await context.Productos
+                var actualizados = await Context.Productos
                     .Where(x => x.Id == detalle.ProductoId && x.Activo && x.StockActual >= detalle.Cantidad)
                     .ExecuteUpdateAsync(update => update.SetProperty(
                         x => x.StockActual, x => x.StockActual - detalle.Cantidad));
                 if (actualizados != 1)
                 {
-                    var producto = await context.Productos.AsNoTracking()
+                    var producto = await Context.Productos.AsNoTracking()
                         .FirstOrDefaultAsync(x => x.Id == detalle.ProductoId);
                     throw new BusinessException("Stock insuficiente", HttpStatusCode.Conflict, new[]
                     {
@@ -57,16 +72,16 @@ public class VentaRepository(AbarrotesControlContext context) : BaseRepository<V
                     });
                 }
 
-                var stockResultante = await context.Productos.Where(x => x.Id == detalle.ProductoId)
+                var stockResultante = await Context.Productos.Where(x => x.Id == detalle.ProductoId)
                     .Select(x => x.StockActual).SingleAsync();
-                context.MovimientosStock.Add(new MovimientoStock
+                Context.MovimientosStock.Add(new MovimientoStock
                 {
                     ProductoId = detalle.ProductoId, UsuarioId = venta.UsuarioId, Tipo = "VENTA",
                     Cantidad = -detalle.Cantidad, StockResultante = stockResultante,
                     ReferenciaId = venta.Id, FechaMovimiento = venta.FechaVenta
                 });
             }
-            await context.SaveChangesAsync();
+            await Context.SaveChangesAsync();
             var resultado = await GetByIdAsync(venta.Id)
                 ?? throw new InvalidOperationException("No se pudo recuperar la venta.");
             await transaction.CommitAsync();

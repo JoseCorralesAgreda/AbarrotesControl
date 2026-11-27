@@ -39,6 +39,10 @@ namespace AbarrotesControl.Api.Filters
 
             switch (exception)
             {
+                case Microsoft.EntityFrameworkCore.DbUpdateException db when db.InnerException is MySqlConnector.MySqlException { Number: 1062 }:
+                    code = HttpStatusCode.Conflict; message = "Ya existe un registro con ese nombre o correo."; break;
+                case MySqlConnector.MySqlException mysql when mysql.Number is 1213 or 1205:
+                    code = HttpStatusCode.Conflict; message = "Conflicto concurrente. Actualice los datos e intente nuevamente."; break;
                 case BusinessException bizEx:
                     code = bizEx.StatusCode;
                     message = bizEx.Message;

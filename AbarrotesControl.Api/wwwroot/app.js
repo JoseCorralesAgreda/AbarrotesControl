@@ -14,7 +14,7 @@ function notice(message, error = false) {
     $("#notice").hidden = !message;
 }
 function showView(name) {
-    if (!titles[name]) return;
+    if (!titles[name] || !canView(name)) return;
     document.querySelectorAll(".view").forEach(view => { view.hidden = view.id !== name; });
     document.querySelectorAll(".nav").forEach(button => button.classList.toggle("active", button.dataset.view === name));
     $("#page-title").textContent = titles[name];
@@ -22,18 +22,19 @@ function showView(name) {
     if (name === "stock") refreshStock().catch(error => { if (!$("#stock").hidden) notice(error.message, true); });
     if (name === "venta") refresh().catch(error => { if (!$("#venta").hidden) notice(error.message, true); });
 }
-async function api(path, body) {
+async function api(path, body, method) {
     let response;
     try {
         response = await fetch("/api/" + path, {
-            method: body === undefined ? "GET" : "POST",
-            headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
+            method: method || (body === undefined ? "GET" : "POST"),
+            headers: { Accept: "application/json", "Content-Type": "application/json", ...(sessionStorage.getItem("token") ? { Authorization: "Bearer " + sessionStorage.getItem("token") } : {}) },
             ...(body === undefined ? {} : { body: JSON.stringify(body) })
         });
     } catch {
         throw new Error("No se pudo conectar con la API. Comprueba que la aplicación esté ejecutándose.");
     }
     const payload = await response.json().catch(() => ({}));
+    if (response.status === 401 && path !== "auth/login") expireSession();
     if (!response.ok) {
         const details = payload.errors;
         const errors = Array.isArray(details) ? details.map(item => item.motivo !== undefined
@@ -68,13 +69,13 @@ function renderProducts() {
         '</td><td>' + number.format(p.precioVenta) + '</td><td>' + p.stockActual + ' / ' + p.stockMinimo +
         '</td><td>' + escapeHtml(p.fechaVencimiento || "Sin vencimiento") + '</td><td><span class="badge ' +
         (!p.activo ? "off" : p.stockActual <= p.stockMinimo ? "low" : "") + '">' +
-        (!p.activo ? "Inactivo" : p.stockActual <= p.stockMinimo ? "Stock bajo" : "Disponible") + '</span></td></tr>'
+        (!p.activo ? "Inactivo" : p.stockActual <= p.stockMinimo ? "Stock bajo" : "Disponible") + '</span>' + productActions(p) + '</td></tr>'
     ).join("") || '<tr><td colspan="6">No hay productos para mostrar.</td></tr>';
 }
 async function refresh() {
     $("#refresh").disabled = true;
     try {
-        const [products, categories, providers] = await Promise.all([api("productos"), api("categorias"), api("proveedores")]);
+        const [products, categories, providers] = await Promise.all([api("productos"), api("categorias"), (sessionUser?.rol === "Vendedor" ? Promise.resolve([]) : api("proveedores"))]);
         Object.assign(state, { products, categories, providers });
         fillSelect($("#product-category"), categories, "Selecciona una categoría");
         fillSelect($("#filter-category"), categories, "Todas las categorías");
@@ -310,7 +311,3 @@ $("#entry-form").elements.fechaEntrada.max = today();
 $("#product-form").elements.fechaVencimiento.min = today();
 addDetail();
 addSaleRow();
-refresh().catch(error => {
-    $("#products").innerHTML = '<tr><td colspan="6">No se pudo cargar el inventario. Pulsa Actualizar datos para reintentar.</td></tr>';
-    notice(error.message, true);
-});

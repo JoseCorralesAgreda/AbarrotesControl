@@ -8,8 +8,10 @@ using Microsoft.Extensions.Configuration;
 namespace AbarrotesControl.Services.Services;
 
 public class EntradaService(IEntradaRepository entradas, IBaseRepository<Proveedor> proveedores,
-    IProductoRepository productos, IConfiguration configuration) : IEntradaService
+    IProductoRepository productos, IUsuarioActual usuarioActual) : IEntradaService
 {
+    public Task<List<EntradaMercaderia>> GetAllAsync() => entradas.GetAllAsync();
+
     public async Task<EntradaMercaderia> GetByIdAsync(int id) => await entradas.GetByIdAsync(id)
         ?? throw new BusinessException($"No existe la entrada con id {id}.", HttpStatusCode.NotFound);
 
@@ -34,7 +36,7 @@ public class EntradaService(IEntradaRepository entradas, IBaseRepository<Proveed
                     productoIds = productosInvalidos
                 });
 
-        entrada.UsuarioId = int.Parse(configuration["UsuarioSemillaId"] ?? "0");
+        entrada.UsuarioId = usuarioActual.Id;
         entrada.FechaRegistro = DateTime.Now;
         try
         {

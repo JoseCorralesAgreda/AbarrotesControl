@@ -11,7 +11,8 @@ namespace AbarrotesControl.Infrastructure.Repositories
     public class BaseRepository<T> : IBaseRepository<T>
         where T : BaseEntity
     {
-        private readonly AbarrotesControlContext _context; //Base de datos
+        private readonly AbarrotesControlContext _context;
+        protected AbarrotesControlContext Context => _context; //Base de datos
         private readonly DbSet<T> _entities; //Tablas
 
         public BaseRepository(AbarrotesControlContext context)

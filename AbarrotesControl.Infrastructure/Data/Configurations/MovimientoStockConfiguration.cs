@@ -19,6 +19,8 @@ public class MovimientoStockConfiguration : IEntityTypeConfiguration<MovimientoS
         builder.Property(x => x.ReferenciaId).HasColumnName("referencia_id");
         builder.Property(x => x.FechaMovimiento).HasColumnName("fecha_movimiento").HasColumnType("datetime");
         builder.HasIndex(x => x.ProductoId);
+        builder.HasIndex(x => new { x.ProductoId, x.FechaMovimiento });
+        builder.HasIndex(x => x.FechaMovimiento);
         builder.HasOne(x => x.Producto).WithMany(x => x.MovimientosStock).HasForeignKey(x => x.ProductoId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => x.UsuarioId);
         builder.HasOne(x => x.Usuario).WithMany(x => x.MovimientosStock).HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);

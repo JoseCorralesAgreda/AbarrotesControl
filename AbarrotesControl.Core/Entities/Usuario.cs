@@ -6,6 +6,7 @@ public partial class Usuario : BaseEntity
     public string Email { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
     public string Rol { get; set; } = string.Empty;
+    public int VersionSesion { get; set; }
     public bool Activo { get; set; }
     public virtual ICollection<Producto> Productos { get; set; } = new List<Producto>();
     public virtual ICollection<EntradaMercaderia> Entradas { get; set; } = new List<EntradaMercaderia>();

@@ -15,6 +15,7 @@ public class VentaConfiguration : IEntityTypeConfiguration<Venta>
         builder.Property(x => x.FechaVenta).HasColumnName("fecha_venta").HasColumnType("datetime");
         builder.Property(x => x.Total).HasColumnName("total").HasPrecision(12, 2);
         builder.HasIndex(x => x.UsuarioId);
+        builder.HasIndex(x => x.FechaVenta);
         builder.HasOne(x => x.Usuario).WithMany(x => x.Ventas).HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);
     }
 }

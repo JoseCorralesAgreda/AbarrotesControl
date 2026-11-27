@@ -366,3 +366,9 @@ FodyWeavers.xsd
 
 # Respaldos locales de configuracion
 *.backup-local
+*.local.json
+playwright-report/
+test-results/
+.env
+.env.*
+!.env.example
