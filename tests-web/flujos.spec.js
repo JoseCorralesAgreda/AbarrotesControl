@@ -1,8 +1,8 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const runtime = JSON.parse(fs.readFileSync('TestResults/runtime.local.json', 'utf8'));
-async function login(page, role) {
-    await page.goto('/');
+async function login(page, role, navigate = true) {
+    if (navigate) await page.goto('/');
     await page.locator('#login-form [name=email]').fill(role.toLowerCase() + '@test.local');
     await page.locator('#login-form [name=password]').fill(runtime.password);
     await page.getByRole('button', { name: 'Iniciar sesión', exact: true }).click();
@@ -26,10 +26,12 @@ test('Frontend: productos, entrada, venta, ajuste, movimientos y usuarios', asyn
     await page.getByRole('button', { name: 'Guardar todos los cambios' }).click();
     await expect(row).toContainText('12,00');
     await row.getByRole('button', { name: 'Editar', exact: true }).click();
+    await page.getByText('Cambiar únicamente el precio de venta', { exact: true }).click();
     await page.locator('#price-form [name=precioVenta]').fill('15');
     await page.getByRole('button', { name: 'Actualizar precio', exact: true }).click();
     await expect(page.locator('#notice')).toContainText('Precio actualizado');
     await page.locator('#logout').click();
+    await expect(page.locator('#login-panel')).toBeVisible();
     await login(page, 'Almacen');
     await expect(page.locator('nav [data-view=usuarios]')).toBeHidden();
     await page.locator('nav [data-view=entrada]').click();
@@ -45,9 +47,12 @@ test('Frontend: productos, entrada, venta, ajuste, movimientos y usuarios', asyn
     await page.locator('#history-table tbody tr').first().getByRole('button', { name: 'Ver detalle' }).click();
     await expect(page.locator('#history-detail')).toContainText('Detalle #');
     await page.locator('#logout').click();
+    await expect(page.locator('#login-panel')).toBeVisible();
     await login(page, 'Vendedor');
     await page.locator('nav [data-view=venta]').click();
-    await page.locator('#sale-details select').selectOption({ label: name });
+    await page.locator('#sale-details select').selectOption({ label: name + ' · Stock disponible: 10' });
+    await page.locator('#sale-details input').fill('11');
+    expect(await page.locator('#sale-details input').evaluate(input => input.validity.rangeOverflow)).toBe(true);
     await page.locator('#sale-details input').fill('2');
     await page.locator('#sale-form button[type=submit]').click();
     await expect(page.locator('#notice')).toContainText('registrada correctamente');
@@ -57,6 +62,7 @@ test('Frontend: productos, entrada, venta, ajuste, movimientos y usuarios', asyn
     await expect(page.locator('#stock-products')).toContainText(name);
     await expect(page.locator('#alerts-total')).not.toHaveText('—');
     await page.locator('#logout').click();
+    await expect(page.locator('#login-panel')).toBeVisible();
     await login(page, 'Almacen');
     await page.locator('nav [data-view=ajustes]').click();
     await page.locator('#adjustment-form [name=productoId]').selectOption({ label: name });
@@ -67,6 +73,7 @@ test('Frontend: productos, entrada, venta, ajuste, movimientos y usuarios', asyn
     await page.locator('#adjustment-form button[type=submit]').click();
     await expect(page.locator('#notice')).toContainText('Stock resultante: 7');
     await page.locator('#logout').click();
+    await expect(page.locator('#login-panel')).toBeVisible();
     await login(page, 'Administrador');
     await page.locator('nav [data-view=movimientos]').click();
     await page.locator('#movement-filter [name=productoId]').selectOption({ label: name });
@@ -82,6 +89,7 @@ test('Frontend: productos, entrada, venta, ajuste, movimientos y usuarios', asyn
     const user = page.locator('#users-table tr').filter({ hasText: 'Usuario navegador' }).last();
     await expect(user).toBeVisible();
     await user.getByRole('button', { name: 'Editar', exact: true }).click();
+    await expect(page.locator('#user-form-title')).toContainText('Editar usuario:');
     await page.locator('#user-form [name=nombre]').fill('Usuario editado web');
     await page.locator('#user-form button[type=submit]').click();
     const editedUser = page.locator('#users-table tr').filter({ hasText: 'Usuario editado web' }).last();
@@ -103,4 +111,106 @@ test('Responsive y sesión expirada', async ({ page }) => {
     await page.reload();
     await expect(page.locator('#login-panel')).toBeVisible();
     await expect(page.locator('main')).toBeHidden();
+});
+
+test('Entradas: búsqueda sin recordar número, detalle y error sin datos anteriores', async ({ page }) => {
+    await login(page, 'Almacen');
+    await page.locator('nav [data-view=consulta]').click();
+    const rows = page.locator('#entries-table tbody tr');
+    await expect(rows.first().getByRole('button', { name: 'Ver entrada' })).toBeVisible();
+    const entryNumber = (await rows.first().locator('td').first().innerText()).replace('#', '');
+    await rows.first().getByRole('button', { name: 'Ver entrada' }).click();
+    await expect(page.locator('#entry-result')).toContainText('Entrada #' + entryNumber);
+    await expect(page.locator('#entry-result')).toContainText('Bs ');
+    await page.locator('#entry-search').fill('ninguna-entrada-coincide');
+    await expect(page.locator('#entries-table')).toContainText('No hay entradas que coincidan');
+    await page.locator('#entry-search').fill(entryNumber);
+    await expect(page.locator('#entries-table')).toContainText('#' + entryNumber);
+    await page.getByText('Buscar una entrada anterior por su número', { exact: true }).click();
+    await page.locator('#lookup-form [name=id]').fill('2147483647');
+    await page.locator('#lookup-form button').click();
+    await expect(page.locator('#notice')).toContainText('No existe la entrada');
+    await expect(page.locator('#entry-result')).toBeHidden();
+    await page.locator('#lookup-form [name=id]').fill(entryNumber);
+    await page.locator('#lookup-form button').click();
+    await expect(page.locator('#entry-result')).toBeVisible();
+    await page.screenshot({ path: 'TestResults/consulta-entradas.png', fullPage: true });
+});
+
+test('Actualizar recarga una vez el módulo actual y cerrar sesión limpia formularios', async ({ page }) => {
+    await login(page, 'Administrador');
+    await page.locator('nav [data-view=historial]').click();
+    await expect(page.locator('#history-table button').first()).toBeVisible();
+    let requests = 0;
+    page.on('request', request => { if (new URL(request.url()).pathname === '/api/entradas') requests++; });
+    await page.locator('#refresh').click();
+    await expect(page.locator('#notice')).toHaveText('Datos actualizados.');
+    expect(requests).toBe(1);
+    await page.locator('nav [data-view=producto]').click();
+    await page.locator('#product-form [name=nombre]').fill('Borrador de otra sesión');
+    await page.locator('#logout').click();
+    await expect(page.locator('#login-panel')).toBeVisible();
+    await login(page, 'Almacen', false);
+    await expect(page.locator('#product-form [name=nombre]')).toHaveValue('');
+    await expect(page.locator('nav [data-view=producto]')).toBeHidden();
+    await page.locator('nav [data-view=entrada]').click();
+    await expect(page.locator('#entry-form [name=fechaEntrada]')).not.toHaveValue('');
+    await expect(page.locator('#entry-help')).toContainText('automáticamente');
+});
+
+test('Historial de ventas incluye total y usuarios permite elegir cuenta para contraseña', async ({ page }) => {
+    await login(page, 'Administrador');
+    await page.locator('nav [data-view=historial]').click();
+    await page.locator('#history-kind').selectOption('ventas');
+    await expect(page.locator('#history-help')).toContainText('Últimas 50 ventas');
+    await page.locator('#history-table button').first().click();
+    await expect(page.locator('#history-detail')).toContainText('Venta');
+    await expect(page.locator('#history-detail .entry-total')).toContainText('Bs ');
+    await page.locator('nav [data-view=usuarios]').click();
+    await expect(page.locator('#users-table button').first()).toBeVisible();
+    await page.getByText('Restablecer contraseña de un usuario', { exact: true }).click();
+    await expect(page.locator('#password-form select')).toBeVisible();
+    await expect(page.locator('#password-form select option')).not.toHaveCount(1);
+    await page.locator('#users-table').getByRole('button', { name: 'Editar', exact: true }).first().click();
+    await expect(page.locator('#user-form-title')).toContainText('Editar usuario:');
+    await expect(page.locator('#password-form select')).not.toHaveValue('');
+});
+
+test('Usuario guardado sigue confirmado aunque falle recargar la lista', async ({ page }) => {
+    await login(page, 'Administrador');
+    await page.locator('nav [data-view=usuarios]').click();
+    await expect(page.locator('#users-table button').first()).toBeVisible();
+    const email = 'recarga' + Date.now() + '@test.local';
+    await page.locator('#user-form [name=nombre]').fill('Prueba recarga');
+    await page.locator('#user-form [name=email]').fill(email);
+    await page.locator('#user-form [name=password]').fill(runtime.password);
+    await page.locator('#user-form [name=rol]').selectOption('Vendedor');
+    await page.route('**/api/usuarios', route => route.request().method() === 'GET'
+        ? route.abort() : route.continue());
+    await page.getByRole('button', { name: 'Guardar usuario', exact: true }).click();
+    await expect(page.locator('#notice')).toContainText('El usuario se guardó');
+    await expect(page.getByRole('button', { name: 'Guardar usuario', exact: true })).toBeEnabled();
+    await page.unroute('**/api/usuarios');
+    await page.locator('#refresh').click();
+    await expect(page.locator('#users-table')).toContainText(email);
+});
+
+test('Todas las pantallas permitidas caben en móvil y tienen un título coherente', async ({ page }) => {
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const role of ['Administrador', 'Almacen', 'Vendedor']) {
+        await login(page, role);
+        const views = await page.locator('nav [data-view]:visible').evaluateAll(buttons => buttons.map(button => button.dataset.view));
+        for (const view of views) {
+            await page.locator('nav [data-view=' + view + ']').click();
+            await expect(page.locator('#' + view)).toBeVisible();
+            await expect(page.locator('#' + view)).not.toHaveAttribute('aria-busy', 'true');
+            await expect(page.locator('#notice.error')).toBeHidden();
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), role + ': ' + view).toBe(true);
+        }
+        if (role === 'Vendedor') await page.screenshot({ path: 'TestResults/movil-vendedor.png', fullPage: true });
+        await page.locator('#logout').click();
+        await expect(page.locator('#login-panel')).toBeVisible();
+    }
+    expect(errors).toEqual([]);
 });

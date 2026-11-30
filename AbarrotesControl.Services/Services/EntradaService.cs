@@ -12,7 +12,8 @@ public class EntradaService(IEntradaRepository entradas, IBaseRepository<Proveed
 {
     public Task<List<EntradaMercaderia>> GetAllAsync() => entradas.GetAllAsync();
 
-    public async Task<EntradaMercaderia> GetByIdAsync(int id) => await entradas.GetByIdAsync(id)
+    public async Task<EntradaMercaderia> GetByIdAsync(int id) =>
+        await entradas.GetByIdAsync(id)
         ?? throw new BusinessException($"No existe la entrada con id {id}.", HttpStatusCode.NotFound);
 
     public async Task<EntradaMercaderia> InsertAsync(EntradaMercaderia entrada)

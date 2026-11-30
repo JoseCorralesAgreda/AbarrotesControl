@@ -17,6 +17,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Remove="json.json;**/*.local.json;**/*.backup-local" />
+    <None Remove="json.json;**/*.local.json;**/*.backup-local" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\AbarrotesControl.Infrastructure\AbarrotesControl.Infrastructure.csproj" />
     <ProjectReference Include="..\AbarrotesControl.Services\AbarrotesControl.Services.csproj" />
   </ItemGroup>

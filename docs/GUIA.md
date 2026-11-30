@@ -1,4 +1,4 @@
-# Guía de instalación y defensa de AbarrotesControl
+﻿# Guía de instalación y defensa de AbarrotesControl
 
 ## Objetivo y arquitectura
 
@@ -16,7 +16,7 @@ Se conserva Repository, inyección de dependencias y servicios asíncronos. Los 
 
 ## Instalación
 
-Requisitos: SDK .NET 10, MySQL 8.0.16 o superior y cliente MySQL. Node.js/Chromium se usan solo para pruebas del frontend; los scripts Windows requieren PowerShell 7.
+Requisitos: SDK .NET 10, MySQL 8.0.16 o superior y cliente MySQL. Node.js se usa solo para pruebas del frontend; los scripts admiten Windows PowerShell 5.1 y PowerShell 7. Utilizar únicamente navegadores ya instalados.
 
 Desde la raíz:
 
@@ -122,7 +122,7 @@ PATCH `{"fechaVencimiento":null}` elimina la fecha; `{}` conserva todo. Los otro
 
 Éxitos: `ApiResponse<T>` con `data`; errores: `ErrorResponse` con `status`, `title`, `message`, `errors`, `traceId`. Códigos: 200, 201, 204, 400, 401, 403, 404, 409 y 500; también 405 para métodos inexistentes y 429 por frecuencia. No se exponen trazas ni detalles internos de conexión.
 
-La tabla completa está en [ENDPOINTS.md](ENDPOINTS.md); las reglas y matriz están en [TRAZABILIDAD.md](TRAZABILIDAD.md).
+La tabla completa está en [ENDPOINTS_API.md](ENDPOINTS_API.md); las reglas y matriz están en [MATRIZ_TRAZABILIDAD.md](MATRIZ_TRAZABILIDAD.md).
 
 ## Consultas
 
@@ -164,7 +164,7 @@ Sin conexión de pruebas, xUnit marca omitidas las integraciones; no equivale a 
 
 ```powershell
 $env:ABARROTES_TEST_MYSQL = 'Server=localhost;Database=abarrotes_control;User=SU_USUARIO;Password=SU_SECRETO;'
-pwsh -NoProfile -File scripts/Probar.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Probar.ps1
 ```
 
 Cada ejecución crea `abarrotes_test_<GUID>` con el SQL real y conserva la base para inspección. Nunca reutiliza ni borra la base indicada por el usuario. Resultados: `TestResults/resultados.trx`.
@@ -172,15 +172,15 @@ Cada ejecución crea `abarrotes_test_<GUID>` con el SQL real y conserva la base 
 Después de la suite MySQL, iniciar la API de pruebas en una terminal:
 
 ```powershell
-pwsh -NoProfile -File scripts/Servidor-Pruebas.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Servidor-Pruebas.ps1
 ```
 
 En otra terminal:
 
 ```powershell
-pwsh -NoProfile -File scripts/Postman-Pruebas.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Postman-Pruebas.ps1
 npm.cmd ci
-npx.cmd playwright install chromium
+# No instalar navegadores. E2E_BROWSER_PATH puede apuntar a uno ya instalado.
 npm.cmd run test:e2e
 ```
 
@@ -190,13 +190,7 @@ Importar `postman/AbarrotesControl.postman_collection.json` y `postman/Local.pos
 
 Swagger permite iniciar sesión, copiar el token en Authorize y ejecutar los endpoints. Incluye DTOs, esquemas de respuestas, ejemplos y semántica de PATCH.
 
-## Despliegue y límites
-
-```sh
-dotnet publish AbarrotesControl.Api -c Release -o artifacts/publish
-```
-
-Aplicar SQL con una cuenta de mantenimiento, configurar secretos, HTTPS y ejecutar `dotnet AbarrotesControl.Api.dll` en el servidor. Mantener la misma clave JWT entre instancias. No se efectuó despliegue público ni push/merge a master.
+## Límites del modelo
 
 El modelo original tiene vencimiento por producto, no por lote. No se inventan movimientos anteriores que nunca fueron registrados. Todas las nuevas operaciones generan su movimiento. Los listados de entradas/ventas/ajustes tienen los límites indicados; movimientos permite paginar todo el historial. La paginación por desplazamiento puede cambiar al ingresar nuevos registros. Un administrador con acceso SQL directo puede modificar tablas: limitar esas credenciales; la API y el DbContext protegen los históricos.
 

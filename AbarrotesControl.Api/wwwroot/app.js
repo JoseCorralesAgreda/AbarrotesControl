@@ -3,6 +3,11 @@ const $ = selector => document.querySelector(selector);
 const state = { products: [], categories: [], providers: [], stock: [], alerts: [] };
 const titles = { inventario: "Inventario", producto: "Nuevo producto", entrada: "Registrar entrada", consulta: "Consultar entrada", venta: "Registrar venta", stock: "Stock y alertas" };
 const number = new Intl.NumberFormat("es-BO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let currentView = "inventario";
+let viewRequest = 0;
+let entryDetailRequest = 0;
+const money = value => "Bs " + number.format(value);
+const displayDate = value => value ? new Intl.DateTimeFormat("es-BO", { dateStyle: "medium", ...(value.includes("T") ? { timeStyle: "short" } : {}) }).format(new Date(value.includes("T") ? value : value + "T00:00:00")) : "Sin fecha";
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 const today = () => {
     const now = new Date();
@@ -13,27 +18,48 @@ function notice(message, error = false) {
     $("#notice").classList.toggle("error", error);
     $("#notice").hidden = !message;
 }
-function showView(name) {
+function showView(name, load = true) {
     if (!titles[name] || !canView(name)) return;
+    currentView = name;
     document.querySelectorAll(".view").forEach(view => { view.hidden = view.id !== name; });
-    document.querySelectorAll(".nav").forEach(button => button.classList.toggle("active", button.dataset.view === name));
+    document.querySelectorAll(".nav").forEach(button => {
+        const active = button.dataset.view === name || (name === "editar-producto" && button.dataset.view === "inventario");
+        button.classList.toggle("active", active);
+        if (active) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
+    });
     $("#page-title").textContent = titles[name];
+    document.title = titles[name] + " · AbarrotesControl";
     notice("");
-    if (name === "stock") refreshStock().catch(error => { if (!$("#stock").hidden) notice(error.message, true); });
-    if (name === "venta") refresh().catch(error => { if (!$("#venta").hidden) notice(error.message, true); });
+    if (load) refreshView();
+}
+async function refreshView(announce = false) {
+    const name = currentView, request = ++viewRequest;
+    $("#refresh").disabled = true;
+    document.getElementById(name).setAttribute("aria-busy", "true");
+    try {
+        await loadModule(name);
+        if (announce && request === viewRequest) notice("Datos actualizados.");
+    } catch (error) {
+        if (request === viewRequest && sessionUser) notice(error.message, true);
+    } finally {
+        document.getElementById(name).removeAttribute("aria-busy");
+        if (request === viewRequest) $("#refresh").disabled = false;
+    }
 }
 async function api(path, body, method) {
     let response;
+    const token = sessionStorage.getItem("token");
     try {
         response = await fetch("/api/" + path, {
             method: method || (body === undefined ? "GET" : "POST"),
-            headers: { Accept: "application/json", "Content-Type": "application/json", ...(sessionStorage.getItem("token") ? { Authorization: "Bearer " + sessionStorage.getItem("token") } : {}) },
+            headers: { Accept: "application/json", "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
             ...(body === undefined ? {} : { body: JSON.stringify(body) })
         });
     } catch {
         throw new Error("No se pudo conectar con la API. Comprueba que la aplicación esté ejecutándose.");
     }
     const payload = await response.json().catch(() => ({}));
+    if (token !== sessionStorage.getItem("token")) throw new Error("La sesión cambió. Vuelve a realizar la consulta.");
     if (response.status === 401 && path !== "auth/login") expireSession();
     if (!response.ok) {
         const details = payload.errors;
@@ -51,15 +77,17 @@ function fillSelect(select, items, placeholder) {
     const selected = select.value;
     select.replaceChildren(new Option(placeholder, ""));
     items.forEach(item => select.add(new Option(item.nombre, item.id)));
-    select.value = selected;
+    select.value = [...select.options].some(option => option.value === selected) ? selected : "";
 }
 function renderProducts() {
     const search = $("#search").value.trim().toLocaleLowerCase("es");
     const category = $("#filter-category").value;
     const low = $("#filter-low").checked;
+    const status = $("#filter-status").value;
     const products = state.products.filter(p =>
         p.nombre.toLocaleLowerCase("es").includes(search) &&
         (!category || p.categoriaId === Number(category)) &&
+        (!status || p.activo === (status === "activo")) &&
         (!low || (p.activo && p.stockActual <= p.stockMinimo)));
     $("#count").textContent = state.products.length;
     $("#units").textContent = state.products.filter(p => p.activo).reduce((total, p) => total + p.stockActual, 0);
@@ -68,24 +96,20 @@ function renderProducts() {
         '<tr><td>' + escapeHtml(p.nombre) + '</td><td>' + escapeHtml(p.categoriaNombre) +
         '</td><td>' + number.format(p.precioVenta) + '</td><td>' + p.stockActual + ' / ' + p.stockMinimo +
         '</td><td>' + escapeHtml(p.fechaVencimiento || "Sin vencimiento") + '</td><td><span class="badge ' +
-        (!p.activo ? "off" : p.stockActual <= p.stockMinimo ? "low" : "") + '">' +
-        (!p.activo ? "Inactivo" : p.stockActual <= p.stockMinimo ? "Stock bajo" : "Disponible") + '</span>' + productActions(p) + '</td></tr>'
+        (!p.activo ? "off" : p.fechaVencimiento && p.fechaVencimiento < today() ? "expired" : p.stockActual <= p.stockMinimo ? "low" : "") + '">' +
+        (!p.activo ? "Inactivo" : p.fechaVencimiento && p.fechaVencimiento < today() ? "Vencido" : p.stockActual === 0 ? "Sin stock" : p.stockActual <= p.stockMinimo ? "Stock bajo" : "Disponible") + '</span>' + productActions(p) + '</td></tr>'
     ).join("") || '<tr><td colspan="6">No hay productos para mostrar.</td></tr>';
 }
 async function refresh() {
-    $("#refresh").disabled = true;
-    try {
-        const [products, categories, providers] = await Promise.all([api("productos"), api("categorias"), (sessionUser?.rol === "Vendedor" ? Promise.resolve([]) : api("proveedores"))]);
-        Object.assign(state, { products, categories, providers });
-        fillSelect($("#product-category"), categories, "Selecciona una categoría");
-        fillSelect($("#filter-category"), categories, "Todas las categorías");
-        fillSelect($("#entry-provider"), providers, "Selecciona un proveedor");
-        document.querySelectorAll(".detail-product").forEach(select => fillSelect(select, products.filter(p => p.activo), "Selecciona un producto"));
-        renderProducts();
-        updateSale();
-    } finally {
-        $("#refresh").disabled = false;
-    }
+    const [products, categories, providers] = await Promise.all([api("productos"), api("categorias"), (sessionUser?.rol === "Vendedor" ? Promise.resolve([]) : api("proveedores"))]);
+    Object.assign(state, { products, categories, providers });
+    fillSelect($("#product-category"), categories, "Selecciona una categoría");
+    fillSelect($("#filter-category"), categories, "Todas las categorías");
+    fillSelect($("#entry-provider"), providers, "Selecciona un proveedor");
+    document.querySelectorAll(".detail-product").forEach(select => fillSelect(select, products.filter(p => p.activo), "Selecciona un producto"));
+    renderProducts();
+    updateSale();
+    $("#entry-help").textContent = !products.some(p => p.activo) ? "No hay productos activos. Pide al administrador que registre o active los productos antes de recibir mercadería." : !providers.length ? "No hay proveedores disponibles. Revisa el catálogo de proveedores con el administrador." : "Selecciona lo que recibiste. El número de entrada se genera automáticamente al guardar.";
 }
 function addDetail() {
     const row = document.createElement("div");
@@ -117,14 +141,22 @@ function renderEntry(entry) {
     const result = $("#entry-result");
     result.hidden = false;
     result.innerHTML = '<h2>Entrada #' + entry.id + '</h2><p>Proveedor: ' + escapeHtml(entry.proveedorNombre) +
-        ' · Fecha: ' + escapeHtml(entry.fechaEntrada) + ' · Documento: ' + escapeHtml(entry.nroDocumento || "Sin documento") +
+        ' · Fecha: ' + escapeHtml(displayDate(entry.fechaEntrada)) + ' · Documento: ' + escapeHtml(entry.nroDocumento || "Sin documento") +
         '</p><div class="table-wrap"><table><thead><tr><th>Producto</th><th>Cantidad</th><th>Costo</th><th>Subtotal</th><th>Stock actual</th></tr></thead><tbody>' +
         entry.detalles.map(d => '<tr><td>' + escapeHtml(d.productoNombre) + '</td><td>' + d.cantidad +
             '</td><td>' + number.format(d.costoUnitario) + '</td><td>' + number.format(d.cantidad * d.costoUnitario) +
             '</td><td>' + d.stockActual + '</td></tr>').join("") +
         '</tbody></table></div><p class="entry-total">Total <strong>' +
-        number.format(entry.detalles.reduce((sum, d) => sum + d.cantidad * d.costoUnitario, 0)) +
+        money(entry.detalles.reduce((sum, d) => sum + d.cantidad * d.costoUnitario, 0)) +
         '</strong></p><p>El stock mostrado corresponde al momento de esta consulta.</p>';
+}
+async function openEntry(id) {
+    const request = ++entryDetailRequest;
+    $("#entry-result").hidden = true;
+    const entry = await api("entradas/" + id);
+    if (request !== entryDetailRequest) return;
+    $("#lookup-form").elements.id.value = entry.id;
+    renderEntry(entry);
 }
 function saleRows() {
     return [...document.querySelectorAll(".sale-row")];
@@ -142,6 +174,7 @@ function updateSale() {
         fillSelect(select, available.filter(p => !selected.some((id, i) => i !== index && id === String(p.id)))
             .map(p => ({ id: p.id, nombre: p.nombre + " · Stock disponible: " + p.stockActual })), "Selecciona un producto");
         const product = available.find(p => String(p.id) === select.value);
+        row.querySelector("input").max = product?.stockActual || 2147483647;
         const quantity = Number(row.querySelector("input").value);
         const price = product?.precioVenta ?? 0;
         const subtotal = Number.isFinite(quantity) ? price * quantity : 0;
@@ -150,6 +183,7 @@ function updateSale() {
         total += subtotal;
     });
     $("#sale-total").textContent = number.format(total);
+    $("#sale-help").textContent = available.length ? "Selecciona productos y cantidades. El total se calcula con el precio de venta vigente." : "No hay productos disponibles para vender. Almacén debe registrar existencias; los productos inactivos o vencidos no se pueden vender.";
 }
 function addSaleRow() {
     const row = document.createElement("div");
@@ -171,11 +205,11 @@ function addSaleRow() {
 }
 function renderSale(sale) {
     $("#sale-result").hidden = false;
-    $("#sale-result").innerHTML = '<h2>Comprobante de venta #' + escapeHtml(sale.id) + '</h2><p>Fecha: ' + escapeHtml(sale.fechaVenta) +
+    $("#sale-result").innerHTML = '<h2>Comprobante de venta #' + escapeHtml(sale.id) + '</h2><p>Fecha: ' + escapeHtml(displayDate(sale.fechaVenta)) +
         '</p><div class="table-wrap"><table><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio unitario</th><th>Subtotal</th></tr></thead><tbody>' +
         sale.detalles.map(d => '<tr><td>' + escapeHtml(d.productoNombre) + '</td><td>' + escapeHtml(d.cantidad) +
             '</td><td>' + escapeHtml(number.format(d.precioUnitario)) + '</td><td>' + escapeHtml(number.format(d.subtotal)) + '</td></tr>').join("") +
-        '</tbody></table></div><p class="entry-total">Total <strong>' + escapeHtml(number.format(sale.total)) + '</strong></p>';
+        '</tbody></table></div><p class="entry-total">Total <strong>' + escapeHtml(money(sale.total)) + '</strong></p>';
     const alerts = sale.alertas || [];
     $("#sale-alerts").hidden = !alerts.length;
     $("#sale-alerts").innerHTML = alerts.length ? '<h2>Alertas después de la venta</h2><ul>' + alerts.map(a =>
@@ -252,11 +286,10 @@ async function submit(form, action) {
     finally { button.disabled = false; }
 }
 document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => showView(button.dataset.view)));
-["#search", "#filter-category", "#filter-low"].forEach(selector => $(selector).addEventListener("input", renderProducts));
+["#search", "#filter-category", "#filter-low", "#filter-status"].forEach(selector => $(selector).addEventListener("input", renderProducts));
 $("#refresh").addEventListener("click", () => {
     notice("");
-    const operation = !$("#stock").hidden ? refreshStock() : refresh();
-    operation.then(() => notice("Datos actualizados.")).catch(error => notice(error.message, true));
+    refreshView(true);
 });
 $("#add-detail").addEventListener("click", addDetail);
 $("#product-form").addEventListener("submit", event => {
@@ -270,7 +303,7 @@ $("#product-form").addEventListener("submit", event => {
             fechaVencimiento: values.get("fechaVencimiento") || null
         });
         form.reset();
-        showView("inventario");
+        showView("inventario", false);
         notice("Producto registrado: " + product.nombre + " (#" + product.id + ").");
         try { await refresh(); } catch { notice("El producto fue guardado, pero no se pudo actualizar el inventario. Pulsa Actualizar datos.", true); }
     });
@@ -291,19 +324,20 @@ $("#entry-form").addEventListener("submit", event => {
         $("#details").replaceChildren();
         addDetail();
         updateTotal();
-        showView("consulta");
+        showView("consulta", false);
+        ++entryDetailRequest;
         $("#lookup-form").elements.id.value = entry.id;
         renderEntry(entry);
         notice("Entrada #" + entry.id + " registrada. El stock se actualizó correctamente.");
         try { await refresh(); } catch { notice("La entrada fue guardada, pero no se pudo actualizar el inventario. Pulsa Actualizar datos.", true); }
+        try { await loadEntries(); } catch { notice("La entrada fue guardada. Pulsa Actualizar datos para recargar la lista.", true); }
     });
 });
 $("#lookup-form").addEventListener("submit", event => {
     event.preventDefault();
     const form = event.currentTarget;
     submit(form, async () => {
-        $("#entry-result").hidden = true;
-        renderEntry(await api("entradas/" + Number(form.elements.id.value)));
+        await openEntry(Number(form.elements.id.value));
     });
 });
 $("#entry-form").elements.fechaEntrada.value = today();

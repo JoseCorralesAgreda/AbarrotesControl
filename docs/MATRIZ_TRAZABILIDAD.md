@@ -48,3 +48,20 @@ Referencia funcional: `Abarrotes Control Actualizado.docx` (CU-01 a CU-08, RN-01
 | `PUT` | `/api/productos/{id}`, `/api/usuarios/{id}` | Reemplazo completo de todos los campos editables obligatorios mediante `[JsonRequired]` (`400` si falta algún campo). |
 | `PATCH` | `/api/productos/{id}`, `/api/usuarios/{id}` | Actualización parcial mediante `JsonElement` + `PatchFields`: campos omitidos se conservan; solo `fechaVencimiento` admite `null` para limpiarse. |
 | `DELETE` | `/api/productos/{id}`, `/api/usuarios/{id}` | Eliminación lógica (`activo = false`) con `204 No Content`, conservando registros históricos. En usuarios protege al último administrador activo (`409`). |
+
+## Verificación actual y nuevas pruebas (2026-11-29)
+
+Los ocho CU están verificados en API/MySQL. La evidencia visual está pendiente; las referencias a Playwright anteriores describen cobertura prevista, no pruebas visuales aprobadas. Resultados actuales: [RESULTADOS_PRUEBAS.md](RESULTADOS_PRUEBAS.md).
+
+| CU / regla | Controller → Service → Repository | Endpoint y frontend | Prueba adicional |
+|---|---|---|---|
+| CU-01 / seguridad | AuthController → AuthService → UsuarioRepository | POST auth/login; gestion.js, login-form | Seguridad_MatrizCompleta_CambioRolRevocaToken |
+| CU-02 / RN-01..05 | ProductosController → ProductoService → ProductoRepository | productos, GET/POST/PUT/PATCH/DELETE; app.js/gestion.js, inventario y editar-producto | Aceptacion_Inventario_20_5_2_Persistencia_Historial |
+| CU-03 / RN-06..11 | EntradasController → EntradaService → EntradaRepository | POST entradas; app.js, entry-form | Aceptacion_Inventario_20_5_2_Persistencia_Historial |
+| CU-04 / RN-12..18 | VentasController → VentaService → VentaRepository | POST ventas; app.js, sale-form | Aceptacion_Inventario_20_5_2_Persistencia_Historial |
+| CU-05 / RN-18..19 | StockController, AlertasController → StockService → StockRepository | GET stock/{id}, alertas; app.js, stock | Aceptacion_Inventario_20_5_2_Persistencia_Historial |
+| CU-06 / seguridad | UsuariosController → UsuarioService → UsuarioRepository | PATCH usuarios/{id}; gestion.js, user-form | Seguridad_MatrizCompleta_CambioRolRevocaToken |
+| CU-07 / atomicidad | AjustesController → InventarioService → InventarioRepository | POST ajustes; gestion.js, adjustment-form | CU07_Rollback_SiFallaMovimiento |
+| CU-08 / trazabilidad | MovimientosController → InventarioService → InventarioRepository | GET movimientos; gestion.js, movement-filter | Aceptacion_Inventario_20_5_2_Persistencia_Historial |
+
+Las reglas de CU-01/06/07/08 ampliadas por la petición final no reciben números RN inventados; RN-01..19 mantienen la numeración del DOCX.

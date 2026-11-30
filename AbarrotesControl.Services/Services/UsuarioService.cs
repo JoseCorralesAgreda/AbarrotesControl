@@ -18,11 +18,12 @@ public class UsuarioService(IUsuarioRepository repository) : IUsuarioService
     {
         var editable = new ActualizarUsuarioDto { Nombre = dto.Nombre, Email = dto.Email, Rol = dto.Rol, Activo = true };
         Validate(editable);
-        new PasswordValidator().ValidateAndThrow(dto.Password);
+        var password = dto.Password ?? string.Empty;
+        new PasswordValidator().ValidateAndThrow(password);
         if (await repository.GetByEmailAsync(editable.Email) is not null)
             throw new BusinessException("El correo ya está registrado.", HttpStatusCode.Conflict);
         return Dto(await repository.InsertAsync(new Usuario { Nombre = editable.Nombre, Email = editable.Email,
-            Rol = editable.Rol, Activo = true, PasswordHash = PasswordService.Hash(dto.Password) }));
+            Rol = editable.Rol, Activo = true, PasswordHash = PasswordService.Hash(password) }));
     }
     private static void Validate(ActualizarUsuarioDto dto)
     {

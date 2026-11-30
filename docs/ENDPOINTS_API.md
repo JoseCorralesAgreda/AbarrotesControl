@@ -73,3 +73,7 @@ Las respuestas exitosas utilizan `ApiResponse<T>` (`{ "data": ... }`) y los erro
 |---|---|---|---|---|
 | `GET` | `/api/movimientos` | `Administrador` | `200`, `400`, `401`, `403` | Consulta paginada (`pagina`, `tamano` 1–100) con filtros `productoId`, `usuarioId`, `tipo`, `desde`, `hasta`, `ascendente`. |
 | `GET` | `/api/movimientos/{id}` | `Administrador` | `200`, `400`, `401`, `403`, `404` | Consulta un movimiento específico por ID. `PUT`/`PATCH`/`DELETE` responden `405`. |
+
+## Evidencia actual (2026-11-29)
+
+Las rutas de esta tabla se contrastaron con OpenAPI local y las suites HTTP/MySQL. GET, POST, PUT, PATCH y DELETE de productos y usuarios están verificados. Swagger: `http://localhost:5171/swagger`; documento: `http://localhost:5171/openapi/v1.json`. Véase [RESULTADOS_PRUEBAS.md](RESULTADOS_PRUEBAS.md) para distinguir pruebas API de la comprobación visual pendiente.

@@ -43,7 +43,9 @@ public class ProductoService(IProductoRepository productos, IBaseRepository<Cate
         var validator = new AbarrotesControl.Services.Validators.CrearProductoDtoValidator();
         FluentValidation.DefaultValidatorExtensions.ValidateAndThrow(validator, new AbarrotesControl.Core.DTOs.CrearProductoDto {
             Nombre = dto.Nombre, CategoriaId = dto.CategoriaId, PrecioVenta = dto.PrecioVenta,
-            StockMinimo = dto.StockMinimo, FechaVencimiento = validarFecha ? dto.FechaVencimiento : null });
+            // Un producto puede vencer después de su alta. Conservar esa fecha
+            // permite corregir su nombre o desactivarlo sin falsear el vencimiento.
+            StockMinimo = dto.StockMinimo, FechaVencimiento = validarFecha && dto.FechaVencimiento != p.FechaVencimiento ? dto.FechaVencimiento : null });
         p.Nombre = dto.Nombre.Trim(); p.CategoriaId = dto.CategoriaId; p.PrecioVenta = dto.PrecioVenta;
         p.StockMinimo = dto.StockMinimo; p.FechaVencimiento = dto.FechaVencimiento; p.Activo = dto.Activo;
     }

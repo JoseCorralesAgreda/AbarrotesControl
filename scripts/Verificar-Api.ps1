@@ -1,9 +1,48 @@
-param([string]$BaseUrl = 'https://localhost:7091')
+﻿param([string]$BaseUrl = 'http://localhost:5171', [switch]$UsarDatosPrueba)
 
-# Requiere PowerShell 7. No crea ni modifica registros.
+# Compatible con Windows PowerShell 5.1 y PowerShell 7. No crea ni modifica registros.
 $ErrorActionPreference = 'Stop'
+if (([uri]$BaseUrl).Host -notin @('localhost', '127.0.0.1', '::1')) { throw 'Solo se permite localhost.' }
 $passed = 0
 $failed = 0
+$tokens = @{
+    Administrador = $env:ABARROTES_ADMIN_TOKEN
+    Almacen = $env:ABARROTES_ALMACEN_TOKEN
+    Vendedor = $env:ABARROTES_VENDEDOR_TOKEN
+}
+if ($UsarDatosPrueba) {
+    $runtime = Get-Content -LiteralPath "$PSScriptRoot/../TestResults/runtime.local.json" -Raw | ConvertFrom-Json
+    foreach ($role in @('Administrador', 'Almacen', 'Vendedor')) {
+        $login = Invoke-RestMethod "$BaseUrl/api/auth/login" -Method POST -ContentType 'application/json' -Body (
+            @{ email = $role.ToLowerInvariant() + '@test.local'; password = $runtime.password } | ConvertTo-Json)
+        $tokens[$role] = $login.data.token
+    }
+}
+if (@($tokens.Values | Where-Object { -not $_ }).Count) {
+    throw 'Configure ABARROTES_ADMIN_TOKEN, ABARROTES_ALMACEN_TOKEN y ABARROTES_VENDEDOR_TOKEN o use -UsarDatosPrueba contra el servidor aislado.'
+}
+function Get-Headers([string]$Path, [string]$Method = 'GET') {
+    $role = if ($Method -eq 'POST' -and $Path -eq '/api/entradas') { 'Almacen' }
+        elseif ($Method -eq 'POST' -and $Path -eq '/api/ventas') { 'Vendedor' }
+        else { 'Administrador' }
+    return @{ Authorization = "Bearer $($tokens[$role])" }
+}
+function Invoke-LocalRequest {
+    param([string]$Uri, [string]$Method = 'GET', [hashtable]$Headers, [string]$ContentType, [string]$Body, [int]$TimeoutSec = 20)
+    $parameters = @{ Uri = $Uri; Method = $Method; Headers = $Headers; TimeoutSec = $TimeoutSec; UseBasicParsing = $true }
+    if ($Body) { $parameters.Body = $Body; $parameters.ContentType = $ContentType }
+    try { return Invoke-WebRequest @parameters }
+    catch {
+        $response = $_.Exception.Response
+        if (-not $response) { throw }
+        $content = $_.ErrorDetails.Message
+        if (-not $content -and $response -is [System.Net.HttpWebResponse]) {
+            $reader = New-Object IO.StreamReader($response.GetResponseStream())
+            $content = $reader.ReadToEnd(); $reader.Dispose()
+        }
+        return [pscustomobject]@{ StatusCode = [int]$response.StatusCode; Content = $content }
+    }
+}
 
 function Test-Endpoint {
     param([string]$Name, [string]$Path, [int]$Status = 200, [object]$Body = $null, [switch]$Validation)
@@ -11,8 +50,6 @@ function Test-Endpoint {
         $request = @{
             Uri = "$BaseUrl$Path"
             Method = 'GET'
-            SkipCertificateCheck = $true
-            SkipHttpErrorCheck = $true
             TimeoutSec = 20
         }
         if ($null -ne $Body) {
@@ -20,7 +57,8 @@ function Test-Endpoint {
             $request.ContentType = 'application/json; charset=utf-8'
             $request.Body = $Body | ConvertTo-Json -Depth 10 -Compress
         }
-        $response = Invoke-WebRequest @request
+        $request.Headers = Get-Headers $Path $request.Method
+        $response = Invoke-LocalRequest @request
         if ([int]$response.StatusCode -ne $Status) {
             throw "Se esperaba HTTP $Status, se obtuvo $($response.StatusCode)."
         }
@@ -143,7 +181,7 @@ Test-Endpoint 'RN-14 producto inexistente' '/api/ventas' 404 @{
     detalles = @(@{ productoId = 2147483647; cantidad = 1 })
 }
 try {
-    $stockResponse = Invoke-RestMethod "$BaseUrl/api/stock" -SkipCertificateCheck
+    $stockResponse = Invoke-RestMethod "$BaseUrl/api/stock" -Headers (Get-Headers '/api/stock')
     $productos = @($stockResponse.data)
     $activo = $productos | Select-Object -First 1
     if ($null -ne $activo) {
@@ -159,8 +197,8 @@ try {
             @{ productoId = $insuficiente.productoId; cantidad = [int]::MaxValue },
             @{ productoId = 2147483647; cantidad = 1 }
         ) } | ConvertTo-Json -Depth 10
-        $response = Invoke-WebRequest "$BaseUrl/api/ventas" -Method POST -Body $body `
-            -ContentType 'application/json' -SkipCertificateCheck -SkipHttpErrorCheck
+        $response = Invoke-LocalRequest "$BaseUrl/api/ventas" -Method POST -Body $body `
+            -ContentType 'application/json' -Headers (Get-Headers '/api/ventas' 'POST')
         $errorBody = $response.Content | ConvertFrom-Json
         if ([int]$response.StatusCode -ne 404 -or
             @($errorBody.errors | Where-Object { $_.motivo -like '*RN-13*' }).Count -eq 0) {
@@ -175,7 +213,7 @@ try {
             detalles = @(@{ productoId = $vencido.productoId; cantidad = 1 })
         }
     } else { Write-Host 'SKIP RN-14 vencido: no hay productos activos vencidos.' }
-    $ventas = Invoke-RestMethod "$BaseUrl/api/ventas" -SkipCertificateCheck
+    $ventas = Invoke-RestMethod "$BaseUrl/api/ventas" -Headers (Get-Headers '/api/ventas')
     if (@($ventas.data).Count -gt 50) { throw 'El listado devuelve más de 50 ventas.' }
     if (@($ventas.data).Count -gt 0) {
         Test-Endpoint 'Consulta de venta existente' "/api/ventas/$($ventas.data[0].id)"

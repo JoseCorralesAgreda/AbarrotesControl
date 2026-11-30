@@ -12,6 +12,178 @@ namespace AbarrotesControl.Tests;
 public class ApiIntegrationTests(MySqlFixture f) : IClassFixture<MySqlFixture>
 {
     [MySqlFact]
+    public async Task Usuario_ClaveNula_DevuelveValidacionSinCrearCuenta()
+    {
+        var email = Guid.NewGuid() + "@test.local";
+        var response = await f.Admin.PostAsJsonAsync("/api/usuarios",
+            new { nombre = "Sin clave", email, rol = "Vendedor", password = (string?)null });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(400, error.GetProperty("status").GetInt32());
+        var users = await Data(await f.Admin.GetAsync("/api/usuarios"));
+        Assert.DoesNotContain(users.EnumerateArray(), u => u.GetProperty("email").GetString() == email);
+    }
+
+    [MySqlFact]
+    public async Task Dapper_Movimientos_Filtros_Paginacion_Detalle_Parametros()
+    {
+        var productoId = await f.Product(10);
+        await Data(await f.Vendedor.PostAsJsonAsync("/api/ventas",
+            new { detalles = new[] { new { productoId, cantidad = 2 } } }));
+        await Data(await f.Almacen.PostAsJsonAsync("/api/ajustes",
+            new { productoId, tipo = "ROTURA", cantidad = -1, motivo = "Verificación Dapper" }));
+        var ruta = $"/api/movimientos?productoId={productoId}";
+        var asc = await Data(await f.Admin.GetAsync(ruta + "&ascendente=true&tamano=2"));
+        Assert.Equal(3, asc.GetProperty("total").GetInt32());
+        var primero = asc.GetProperty("items")[0];
+        Assert.Equal("ENTRADA", primero.GetProperty("tipo").GetString());
+        var segunda = await Data(await f.Admin.GetAsync(ruta + "&ascendente=true&tamano=2&pagina=2"));
+        Assert.Single(segunda.GetProperty("items").EnumerateArray());
+        Assert.Equal("AJUSTE", segunda.GetProperty("items")[0].GetProperty("tipo").GetString());
+        var desc = await Data(await f.Admin.GetAsync(ruta + "&tamano=1"));
+        Assert.Equal("AJUSTE", desc.GetProperty("items")[0].GetProperty("tipo").GetString());
+        var vacia = await Data(await f.Admin.GetAsync(ruta + "&tamano=2&pagina=3"));
+        Assert.Equal(3, vacia.GetProperty("total").GetInt32());
+        Assert.Empty(vacia.GetProperty("items").EnumerateArray());
+        var fecha = Uri.EscapeDataString(primero.GetProperty("fechaMovimiento").GetString()!);
+        var usuarioId = primero.GetProperty("usuarioId").GetInt32();
+        var filtrado = await Data(await f.Admin.GetAsync(ruta +
+            $"&usuarioId={usuarioId}&tipo=ENTRADA&desde={fecha}&hasta={fecha}"));
+        Assert.Equal(1, filtrado.GetProperty("total").GetInt32());
+        var detalle = await Data(await f.Admin.GetAsync("/api/movimientos/" + primero.GetProperty("id")));
+        Assert.Equal(productoId, detalle.GetProperty("productoId").GetInt32());
+        Assert.Equal(10, detalle.GetProperty("stockResultante").GetInt32());
+        Assert.Equal("Almacen", detalle.GetProperty("usuario").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await f.Admin.GetAsync("/api/movimientos/2147483647")).StatusCode);
+
+        // También verifica la parametrización directamente, sin depender del validador HTTP.
+        await using var db = f.Db();
+        var repository = new InventarioRepository(db);
+        var intento = await repository.GetMovimientosAsync(new() { Tipo = "ENTRADA' OR 1=1 --" });
+        Assert.Equal(0, intento.Total);
+        Assert.Empty(intento.Items);
+    }
+
+    [MySqlFact]
+    public async Task ProductoVencido_PermiteEditarConservandoFecha_PeroNoAsignarOtraFechaPasada()
+    {
+        var vencimiento = DateOnly.FromDateTime(DateTime.Today.AddDays(-2));
+        var id = await f.Product(2, vencimiento);
+        var dto = new { nombre = "Vencido editado " + Guid.NewGuid(), categoriaId = f.CategoriaId,
+            precioVenta = 12m, stockMinimo = 1, fechaVencimiento = vencimiento, activo = false };
+        var updated = await Data(await f.Admin.PutAsJsonAsync("/api/productos/" + id, dto));
+        Assert.False(updated.GetProperty("activo").GetBoolean());
+        Assert.Equal(vencimiento.ToString("yyyy-MM-dd"), updated.GetProperty("fechaVencimiento").GetString());
+        Assert.Equal(2, updated.GetProperty("stockActual").GetInt32());
+        var invalid = await f.Admin.PatchAsJsonAsync("/api/productos/" + id,
+            new { fechaVencimiento = vencimiento.AddDays(-1) });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+    }
+
+    [MySqlFact]
+    public async Task Aceptacion_Inventario_20_5_2_Persistencia_Historial()
+    {
+        var id = await f.Product();
+        var original = await Data(await f.Admin.GetAsync($"/api/productos/{id}"));
+        Assert.Equal(0, original.GetProperty("stockActual").GetInt32());
+        var nombre = "Aceptacion " + Guid.NewGuid();
+        await Data(await f.Admin.PutAsJsonAsync($"/api/productos/{id}", new {
+            nombre, categoriaId = f.CategoriaId, precioVenta = 12m, stockMinimo = 15,
+            fechaVencimiento = (DateOnly?)null, activo = true }));
+        var patch = await Data(await f.Admin.PatchAsJsonAsync($"/api/productos/{id}", new { precioVenta = 14m }));
+        Assert.Equal(nombre, patch.GetProperty("nombre").GetString());
+        Assert.Equal(15, patch.GetProperty("stockMinimo").GetInt32());
+        Assert.Equal(f.CategoriaId, patch.GetProperty("categoriaId").GetInt32());
+        Assert.True(patch.GetProperty("activo").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, patch.GetProperty("fechaVencimiento").ValueKind);
+        await Data(await f.Almacen.PostAsJsonAsync("/api/entradas", new {
+            proveedorId = f.ProveedorId, fechaEntrada = DateOnly.FromDateTime(DateTime.Today),
+            detalles = new[] { new { productoId = id, cantidad = 20, costoUnitario = 6m } } }));
+        Assert.Equal(20, (await Data(await f.Admin.GetAsync($"/api/stock/{id}"))).GetProperty("stockActual").GetInt32());
+        var venta = await Data(await f.Vendedor.PostAsJsonAsync("/api/ventas", new {
+            detalles = new[] { new { productoId = id, cantidad = 5 } } }));
+        Assert.Equal(70m, venta.GetProperty("total").GetDecimal());
+        Assert.Equal(15, (await Data(await f.Vendedor.GetAsync($"/api/stock/{id}"))).GetProperty("stockActual").GetInt32());
+        await Data(await f.Almacen.PostAsJsonAsync("/api/ajustes", new { productoId = id, tipo = "ROTURA", cantidad = -2, motivo = "Envases rotos" }));
+        var stock = await Data(await f.Almacen.GetAsync($"/api/stock/{id}"));
+        Assert.Equal(13, stock.GetProperty("stockActual").GetInt32());
+        Assert.Contains(stock.GetProperty("alertas").EnumerateArray(), a => a.GetString() == "STOCK_BAJO");
+        var page = await Data(await f.Admin.GetAsync($"/api/movimientos?productoId={id}&ascendente=true"));
+        var items = page.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(new[] { "ENTRADA", "VENTA", "AJUSTE" }, items.Select(m => m.GetProperty("tipo").GetString()));
+        Assert.Equal(new[] { 20, -5, -2 }, items.Select(m => m.GetProperty("cantidad").GetInt32()));
+        Assert.Equal(new[] { 20, 15, 13 }, items.Select(m => m.GetProperty("stockResultante").GetInt32()));
+        Assert.Equal(new[] { "Almacen", "Vendedor", "Almacen" }, items.Select(m => m.GetProperty("usuario").GetString()));
+        Assert.All(items, m => Assert.True(m.GetProperty("referenciaId").GetInt32() > 0));
+        var deleted = await f.Admin.DeleteAsync($"/api/productos/{id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.Equal("", await deleted.Content.ReadAsStringAsync());
+        await using var db = f.Db();
+        var persisted = await db.Productos.FindAsync(id);
+        Assert.False(persisted!.Activo);
+        Assert.Equal(13, persisted.StockActual);
+        Assert.Equal(3, await db.MovimientosStock.CountAsync(m => m.ProductoId == id));
+        Assert.Equal(1, await db.DetallesEntrada.CountAsync(d => d.ProductoId == id));
+        Assert.Equal(1, await db.DetallesVenta.CountAsync(d => d.ProductoId == id));
+        Assert.Equal(1, await db.AjustesStock.CountAsync(a => a.ProductoId == id));
+    }
+
+    [MySqlFact]
+    public async Task Seguridad_MatrizCompleta_CambioRolRevocaToken()
+    {
+        var routes = new (string Path, string Roles)[] {
+            ("productos", "Administrador,Almacen,Vendedor"), ("categorias", "Administrador,Almacen,Vendedor"),
+            ("stock", "Administrador,Almacen,Vendedor"), ("alertas", "Administrador,Almacen,Vendedor"),
+            ("proveedores", "Administrador,Almacen"), ("entradas", "Administrador,Almacen"),
+            ("ventas", "Administrador,Vendedor"), ("usuarios", "Administrador"),
+            ("ajustes", "Almacen"), ("movimientos", "Administrador") };
+        foreach (var (path, roles) in routes)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await f.Anonymous.GetAsync("/api/" + path)).StatusCode);
+            foreach (var (role, client) in new[] { ("Administrador", f.Admin), ("Almacen", f.Almacen), ("Vendedor", f.Vendedor) })
+                Assert.Equal(roles.Split(',').Contains(role) ? HttpStatusCode.OK : HttpStatusCode.Forbidden,
+                    (await client.GetAsync("/api/" + path)).StatusCode);
+        }
+        foreach (var (role, client) in new[] { ("Administrador", f.Admin), ("Almacen", f.Almacen), ("Vendedor", f.Vendedor) })
+            foreach (var (path, allowed) in new[] { ("productos", "Administrador"), ("usuarios", "Administrador"), ("entradas", "Almacen"), ("ventas", "Vendedor"), ("ajustes", "Almacen") })
+                if (role != allowed)
+                    Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/" + path, new { })).StatusCode);
+        foreach (var client in new[] { f.Almacen, f.Vendedor })
+            foreach (var path in new[] { "productos/1", "usuarios/1" })
+                foreach (var method in new[] { HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete })
+                    Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(new HttpRequestMessage(method, "/api/" + path) { Content = JsonContent.Create(new { }) })).StatusCode);
+        var email = Guid.NewGuid() + "@test.local";
+        var user = await Data(await f.Admin.PostAsJsonAsync("/api/usuarios", new { nombre = "Cambio rol", email, password = f.Password, rol = "Vendedor" }));
+        var login = await Data(await f.Anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = f.Password }));
+        using var session = f.Factory.CreateClient();
+        session.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("token").GetString());
+        await Data(await f.Admin.PatchAsJsonAsync("/api/usuarios/" + user.GetProperty("id"), new { rol = "Almacen" }));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await session.GetAsync("/api/ventas")).StatusCode);
+        login = await Data(await f.Anonymous.PostAsJsonAsync("/api/auth/login", new { email, password = f.Password }));
+        session.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("token").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await session.GetAsync("/api/ventas")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await session.GetAsync("/api/ajustes")).StatusCode);
+    }
+
+    [MySqlFact]
+    public async Task CU07_Rollback_SiFallaMovimiento()
+    {
+        var id = await f.Product(10);
+        await using var db = f.Db();
+        await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER fallo_ajuste BEFORE INSERT ON movimientos_stock FOR EACH ROW BEGIN IF NEW.tipo = 'AJUSTE' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Fallo de prueba ajuste'; END IF; END");
+        try
+        {
+            var response = await f.Almacen.PostAsJsonAsync("/api/ajustes", new { productoId = id, tipo = "ROTURA", cantidad = -2, motivo = "Rollback" });
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+            Assert.DoesNotContain("Fallo de prueba ajuste", await response.Content.ReadAsStringAsync());
+            Assert.Equal(10, (await db.Productos.FindAsync(id))!.StockActual);
+            Assert.False(await db.AjustesStock.AnyAsync(a => a.ProductoId == id));
+            Assert.False(await db.MovimientosStock.AnyAsync(m => m.ProductoId == id && m.Tipo == "AJUSTE"));
+        }
+        finally { await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fallo_ajuste"); }
+    }
+
+    [MySqlFact]
     public async Task Swagger_Frontend_JwtExpirado()
     {
         var swagger = await f.Anonymous.GetAsync("/openapi/v1.json");

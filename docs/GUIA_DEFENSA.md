@@ -1,4 +1,4 @@
-# Guía de Defensa - AbarrotesControl
+﻿# Guía de Defensa - AbarrotesControl
 
 ## 1. Resumen ejecutivo del sistema
 
@@ -37,26 +37,46 @@ Implementa los **8 casos de uso** (`CU-01` a `CU-08`), las **19 reglas de negoci
    - Mostrar rechazo `400` al intentar enviar `stockActual` o `PUT` incompleto.
 3. **CU-03 (Entradas de mercadería)**:
    - Cerrar sesión e ingresar como `Almacen` (notar que la pestaña "Usuarios" desaparece y backend exige rol `Almacen`).
-   - Registrar entrada de 10 unidades; consultar el detalle y verificar stock = 10.
+   - Registrar entrada de 20 unidades; consultar el detalle y verificar stock = 20.
 4. **CU-04 y CU-05 (Ventas, precios vigentes, stock y alertas)**:
-   - Ingresar como `Vendedor`. Registrar venta de 2 unidades (el servidor calcula el subtotal/total con el precio vigente = 15 -> total 30, stock = 8).
+   - Ingresar como `Vendedor`. Registrar venta de 5 unidades (el servidor calcula el subtotal/total con el precio vigente = 15 -> total 75, stock = 15).
    - Intentar vender 99 unidades -> `409 Conflict` con detalle de disponible vs solicitado, sin alterar el stock.
    - Mostrar vista "Stock y alertas" con contadores y filtros.
 5. **CU-07 (Ajustes de stock)**:
-   - Ingresar como `Almacen`. Registrar ajuste `ROTURA` por `-1` con motivo -> stock resultante `7`.
+   - Ingresar como `Almacen`. Registrar ajuste `ROTURA` por `-2` con motivo -> stock resultante `13`.
    - Intentar ajuste `-999` -> `409 Conflict` sin stock negativo.
 6. **CU-08 (Trazabilidad completa e inmutabilidad)**:
    - Ingresar como `Administrador`. Filtrar "Historial de movimientos" por el producto de prueba.
-   - Mostrar los 3 movimientos (`+10` ENTRADA, `-2` VENTA, `-1` AJUSTE), responsables y `stock_resultante`.
+   - Mostrar los 3 movimientos (`+20` ENTRADA, `-5` VENTA, `-2` AJUSTE), responsables y `stock_resultante`.
    - Mostrar que `DELETE /api/movimientos/{id}` responde `405 Method Not Allowed`.
 7. **CU-06 (Usuarios y baja lógica)**:
    - Crear un usuario, editarlo (`PUT`), desactivarlo (`DELETE` lógico) e intentar desactivar al único administrador (`409 Conflict`).
    - Desactivar lógicamente el producto de prueba (`DELETE`) y confirmar que sigue visible en el historial histórico.
-8. **Evidencia técnica**: mostrar Swagger (`/swagger`), pruebas automatizadas (`dotnet test` + Postman + Playwright) y la matriz de trazabilidad.
+8. **Evidencia técnica**: mostrar Swagger (`/swagger`), pruebas automatizadas (`dotnet test` + Postman; Playwright pendiente por navegador) y la matriz de trazabilidad.
 
 ## 4. Preguntas frecuentes de defensa
 
-- **¿Por qué `stock_actual` está en `productos` si existe `movimientos_stock`?** Es una desnormalización controlada y documentada en el DER para consultas de stock O(1) sin sumar todo el historial en cada venta; su consistencia se garantiza mediante transacciones con bloqueo `FOR UPDATE` y `stock_resultante` en cada movimiento.
+- **¿Por qué `stock_actual` está en `productos` si existe `movimientos_stock`?** Es una desnormalización controlada y documentada en el DER para consultas de stock por índice sin sumar todo el historial en cada venta; su consistencia se garantiza mediante transacciones con bloqueo `FOR UPDATE` y `stock_resultante` en cada movimiento.
 - **¿Cómo funciona `referencia_id` en `movimientos_stock`?** Es una referencia polimórfica que, combinada con `tipo` (`ENTRADA`, `VENTA`, `AJUSTE`), apunta al `id` de la tabla origen generado en la misma transacción.
 - **¿Cómo se invalida un JWT al cerrar sesión o desactivar un usuario?** Cada usuario tiene `version_sesion` en MySQL; el evento `OnTokenValidated` de `JwtBearerEvents` compara el claim `version` y `activo` contra la base de datos en cada petición.
 - **¿Cómo maneja `PATCH` la diferencia entre campo omitido y `null`?** Los DTOs de `PATCH` usan `JsonElement` por propiedad y `PatchFields.Value(...)`: `JsonValueKind.Undefined` conserva el valor actual en BD, `JsonValueKind.Null` solo se permite en `fechaVencimiento` para borrar la fecha.
+
+
+## 5. Archivos y métodos exactos para la defensa
+
+| CU | Controlador (ruta desde raíz) y métodos | Servicio y repositorio |
+|---|---|---|
+| CU-01 | `AbarrotesControl.Api/Controllers/AuthController.cs`: Login, Logout, Me | `AbarrotesControl.Services/Services/AuthService.cs`: LoginAsync, LogoutAsync, ValidateSessionAsync; `AbarrotesControl.Infrastructure/Repositories/UsuarioRepository.cs` |
+| CU-02 | `AbarrotesControl.Api/Controllers/ProductosController.cs`: GetAll, GetById, Post, Put, Patch, Delete | `AbarrotesControl.Services/Services/ProductoService.cs`: InsertAsync, UpdateAsync, PatchAsync, DeleteAsync; `AbarrotesControl.Infrastructure/Repositories/ProductoRepository.cs`: EditAsync |
+| CU-03 | `AbarrotesControl.Api/Controllers/EntradasController.cs`: GetAll, GetById, Post | `AbarrotesControl.Services/Services/EntradaService.cs`: InsertAsync; `AbarrotesControl.Infrastructure/Repositories/EntradaRepository.cs`: InsertAsync |
+| CU-04 | `AbarrotesControl.Api/Controllers/VentasController.cs`: GetAll, GetById, Post | `AbarrotesControl.Services/Services/VentaService.cs`: InsertAsync; `AbarrotesControl.Infrastructure/Repositories/VentaRepository.cs`: InsertAsync |
+| CU-05 | `AbarrotesControl.Api/Controllers/StockController.cs`: GetAll, GetById; `AlertasController.cs`: GetAll (misma carpeta) | `AbarrotesControl.Services/Services/StockService.cs`; `AbarrotesControl.Infrastructure/Repositories/StockRepository.cs` |
+| CU-06 | `AbarrotesControl.Api/Controllers/UsuariosController.cs`: GetAll, GetById, Post, Put, Patch, Delete | `AbarrotesControl.Services/Services/UsuarioService.cs`; `AbarrotesControl.Infrastructure/Repositories/UsuarioRepository.cs`: UpdateAsync |
+| CU-07 | `AbarrotesControl.Api/Controllers/AjustesController.cs`: GetAll, GetById, Post | `AbarrotesControl.Services/Services/InventarioService.cs`; `AbarrotesControl.Infrastructure/Repositories/InventarioRepository.cs`: InsertAsync |
+| CU-08 | `AbarrotesControl.Api/Controllers/MovimientosController.cs`: GetAll, GetById | `AbarrotesControl.Services/Services/InventarioService.cs`; `AbarrotesControl.Infrastructure/Repositories/InventarioRepository.cs`: GetMovimientosAsync, GetMovimientoAsync |
+
+Los cinco atributos están explícitamente en ProductosController y UsuariosController: `[HttpGet]`, `[HttpPost]`, `[HttpPut]`, `[HttpPatch]`, `[HttpDelete]`. DTOs separados en `AbarrotesControl.Core/DTOs/CrearProductoDto.cs`, `ActualizarProductoDto.cs`, `PatchProductoDto.cs` y `UsuarioDtos.cs`.
+
+Prueba integral exacta: `AbarrotesControl.Tests/ApiIntegrationTests.cs`, método `Aceptacion_Inventario_20_5_2_Persistencia_Historial`. Esta prueba usa precio 14 (total 70); la demostración manual anterior usa precio 15 (total 75). Ambas terminan con stock 13.
+
+Antes de defender: inicializar una cuenta válida con `scripts/Crear-Administrador.ps1`, iniciar con `dotnet run --project AbarrotesControl.Api --launch-profile http` y comprobar manualmente los recorridos web. No presentar las pruebas visuales como aprobadas: están pendientes por ausencia de navegador. Resultados medidos: 39 pruebas .NET, 158 aserciones Postman y 72 comprobaciones HTTP aprobadas.

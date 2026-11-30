@@ -22,13 +22,13 @@
       <button class="nav active" data-view="inventario">Inventario</button>
       <button class="nav" data-view="producto">Nuevo producto</button>
       <button class="nav" data-view="entrada">Registrar entrada</button>
-      <button class="nav" data-view="consulta">Consultar entrada</button>
+      <button class="nav" data-view="consulta">Consultar entradas</button>
       <button class="nav" data-view="venta">Registrar venta</button>
       <button class="nav" data-view="stock">Stock y alertas</button>
       <button class="nav" data-view="usuarios">Usuarios</button>
       <button class="nav" data-view="ajustes">Ajustes de inventario</button>
       <button class="nav" data-view="movimientos">Historial de movimientos</button>
-      <button class="nav" data-view="historial">Entradas y ventas</button>
+      <button class="nav" data-view="historial">Historial de operaciones</button>
     </nav>
     <p id="session-name"></p><button id="logout" class="secondary">Cerrar sesión</button>
     <div class="sidebar-footer">Control de mercadería<br><span>Productos · Existencias · Entradas</span></div>
@@ -37,14 +37,15 @@
     <header><div><p class="eyebrow">ABARROTES / OPERACIONES</p><h1 id="page-title">Inventario</h1></div><button id="refresh" class="secondary">Actualizar datos</button></header>
     <div id="notice" role="status" aria-live="polite" hidden></div>
     <section id="inventario" class="view">
+      <div class="panel workflow"><h2>Tu trabajo en la tienda</h2><p id="role-guide"></p><div class="actions"><button data-view="producto">+ Nuevo producto</button><button data-view="entrada">Recibir mercadería</button><button data-view="venta">Registrar venta</button><button class="secondary" data-view="consulta">Ver entradas recibidas</button><button class="secondary" data-view="historial">Ver operaciones</button></div></div>
       <div class="stats">
         <article><span>Productos registrados</span><strong id="count">—</strong></article>
-        <article><span>Unidades disponibles</span><strong id="units">—</strong></article>
+        <article><span>Unidades en productos activos</span><strong id="units">—</strong></article>
         <article class="attention"><span>Productos con stock bajo</span><strong id="low">—</strong></article>
       </div>
       <div class="panel">
-        <div class="panel-header"><div><h2>Tus productos</h2><p>Consulta existencias y encuentra lo que necesitas reponer.</p></div><button data-view="producto">+ Nuevo producto</button></div>
-        <div class="filters"><label>Buscar producto<input id="search" type="search" placeholder="Nombre del producto…"></label><label>Categoría<select id="filter-category"><option value="">Todas las categorías</option></select></label><label class="checkbox"><input id="filter-low" type="checkbox">Solo stock bajo</label></div>
+        <div class="panel-header"><div><h2>Tus productos</h2><p>Consulta existencias y encuentra lo que necesitas reponer. Importes en bolivianos (Bs).</p></div></div>
+        <div class="filters"><label>Buscar producto<input id="search" type="search" placeholder="Nombre del producto…"></label><label>Categoría<select id="filter-category"><option value="">Todas las categorías</option></select></label><label>Estado<select id="filter-status"><option value="">Todos</option><option value="activo">Activos</option><option value="inactivo">Inactivos</option></select></label><label class="checkbox"><input id="filter-low" type="checkbox">Solo stock bajo</label></div>
         <div class="table-wrap"><table><thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Stock / mínimo</th><th>Vencimiento</th><th>Estado</th></tr></thead><tbody id="products"><tr><td colspan="6">Cargando inventario…</td></tr></tbody></table></div>
       </div>
     </section>
@@ -63,30 +64,34 @@
       </div>
     </section>
     <section id="entrada" class="view" hidden>
-      <div class="panel"><h2>Recibe mercadería</h2><p>Al guardar, las cantidades se suman al stock de cada producto.</p>
+      <div class="panel"><h2>Recibe mercadería</h2><p>Al guardar, las cantidades se suman al stock de cada producto. Esta operación queda registrada y no se puede editar ni borrar.</p><p id="entry-help" class="help"></p>
         <form id="entry-form">
           <div class="form-grid">
             <label>Proveedor<select name="proveedorId" id="entry-provider" required><option value="">Selecciona un proveedor</option></select></label>
             <label>Fecha de entrada<input name="fechaEntrada" type="date" min="1000-01-01" required></label>
-            <label class="wide">Número de documento <small>(opcional)</small><input name="nroDocumento" maxlength="50"></label>
+            <label class="wide">Factura o comprobante del proveedor <small>(opcional; no es el número de entrada)</small><input name="nroDocumento" maxlength="50" placeholder="Ej.: FAC-00125"></label>
           </div>
           <div class="panel-header"><h3>Detalle de mercadería</h3><button id="add-detail" type="button" class="secondary">+ Agregar producto</button></div>
           <div id="details"></div>
-          <div class="entry-total">Total de compra <strong id="entry-total">0,00</strong></div>
+          <div class="entry-total">Total de compra (Bs) <strong id="entry-total">0,00</strong></div>
           <div class="actions"><button type="submit">Registrar entrada</button></div>
         </form>
       </div>
     </section>
     <section id="consulta" class="view" hidden>
-      <div class="panel"><h2>Consulta una entrada</h2><p>Ingresa el número de entrada generado al registrar la mercadería.</p><form id="lookup-form" class="lookup"><label>Número de entrada<input name="id" type="number" min="1" max="2147483647" step="1" required></label><button type="submit">Consultar</button></form></div>
+      <div class="panel"><div class="panel-header"><div><h2>Mercadería recibida</h2><p>Abre una entrada de la lista para revisar sus productos. El sistema genera su número al guardar en «Registrar entrada».</p></div><button data-view="entrada">+ Registrar entrada</button></div>
+        <label>Buscar en las últimas 100 entradas<input id="entry-search" type="search" placeholder="Número, proveedor, documento o producto"></label>
+        <div id="entries-table" class="table-wrap"></div>
+        <details class="advanced"><summary>Buscar una entrada anterior por su número</summary><form id="lookup-form" class="lookup"><label>Número de entrada<input name="id" type="number" min="1" max="2147483647" step="1" required placeholder="Ej.: 5"></label><button type="submit">Consultar</button></form></details>
+      </div>
       <div id="entry-result" class="panel" hidden></div>
     </section>
     <section id="venta" class="view" hidden>
-      <div class="panel"><h2>Registra una venta</h2><p>Selecciona productos activos con existencias y sin vencer. Los precios corresponden al precio de venta del producto.</p>
+      <div class="panel"><h2>Registra una venta</h2><p>Al guardar se descuentan las cantidades del inventario y se genera un comprobante. La venta no se puede editar ni borrar.</p><p id="sale-help" class="help"></p>
         <form id="sale-form">
           <div class="panel-header"><h3>Detalle de la venta</h3><button id="add-sale-row" type="button" class="secondary">+ Agregar producto</button></div>
           <div id="sale-details"></div>
-          <div class="entry-total" aria-live="polite">Total de venta <strong id="sale-total">0,00</strong></div>
+          <div class="entry-total" aria-live="polite">Total de venta (Bs) <strong id="sale-total">0,00</strong></div>
           <div class="actions"><button type="submit">Registrar venta</button></div>
         </form>
       </div>
@@ -112,7 +117,7 @@
     </section>
 
     <section id="editar-producto" class="view" hidden><div class="panel form-panel">
-      <h2>Editar producto</h2><p>Guardar reemplaza todos los datos editables (PUT). El stock cambia mediante movimientos.</p>
+      <h2>Editar producto</h2><p>Actualiza los datos del producto. Para cambiar existencias, registra una entrada, venta o ajuste con el rol correspondiente.</p>
       <form id="edit-product-form"><input name="id" type="hidden"><div class="form-grid">
       <label>Nombre<input name="nombre" required maxlength="120"></label>
       <label>Categoría<select name="categoriaId" required></select></label>
@@ -121,10 +126,11 @@
       <label>Vencimiento<input name="fechaVencimiento" type="date"></label>
       <label class="checkbox"><input name="activo" type="checkbox">Activo</label></div>
       <div class="actions"><button type="submit">Guardar todos los cambios</button><button type="button" class="secondary" data-view="inventario">Volver al inventario</button></div></form>
-      <form id="price-form" class="lookup"><label>Solo cambiar precio (PATCH)<input name="precioVenta" type="number" min="0.01" max="99999999.99" step="0.01" required></label><button type="submit">Actualizar precio</button></form>
+      <details class="advanced"><summary>Cambiar únicamente el precio de venta</summary><form id="price-form" class="lookup"><label>Nuevo precio (Bs)<input name="precioVenta" type="number" min="0.01" max="99999999.99" step="0.01" required></label><button type="submit">Actualizar precio</button></form></details>
     </div></section>
     <section id="usuarios" class="view" hidden><div class="panel"><h2>Gestión de usuarios</h2>
       <p>Los cambios de cuenta invalidan sus sesiones. No se puede desactivar el último administrador.</p>
+      <h3 id="user-form-title">Crear usuario</h3>
       <form id="user-form"><input name="id" type="hidden"><div class="form-grid">
         <label>Nombre<input name="nombre" required maxlength="100"></label>
         <label>Correo<input name="email" type="email" required maxlength="255"></label>
@@ -134,10 +140,10 @@
       </div><div class="actions"><button type="submit">Guardar usuario</button><button type="button" id="new-user" class="secondary">Nuevo / cancelar edición</button></div></form>
       <p>Contraseñas: al menos 12 caracteres, mayúscula, minúscula, número y símbolo.</p>
       <div id="users-table" class="table-wrap"></div>
-      <form id="password-form" class="lookup"><label>ID de usuario<input name="id" type="number" min="1" required></label><label>Nueva contraseña<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label><button type="submit">Cambiar contraseña</button></form>
+      <details class="advanced"><summary>Restablecer contraseña de un usuario</summary><form id="password-form" class="lookup"><label>Usuario<select name="id" required></select></label><label>Nueva contraseña<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label><button type="submit">Cambiar contraseña</button></form></details>
     </div></section>
     <section id="ajustes" class="view" hidden><div class="panel"><h2>Ajustar inventario</h2>
-      <p>Usa cantidades negativas para pérdidas, roturas y vencimientos. Las correcciones admiten ambos signos. El registro será permanente.</p>
+      <p>Registra pérdidas, roturas o productos vencidos con una cantidad negativa: por ejemplo, −2 para retirar dos unidades. Una corrección también permite sumar: +2. Indica siempre el motivo; el registro es permanente.</p>
       <form id="adjustment-form"><div class="form-grid">
         <label>Producto<select name="productoId" required></select></label>
         <label>Tipo<select name="tipo"><option>PERDIDA</option><option>ROTURA</option><option>VENCIMIENTO</option><option>CORRECCION</option></select></label>
@@ -156,8 +162,9 @@
       <div id="movements-table" class="table-wrap"></div><div class="actions"><button id="previous-page" class="secondary">Anterior</button><span id="page-info"></span><button id="next-page" class="secondary">Siguiente</button></div>
       <form id="movement-lookup" class="lookup"><label>ID de movimiento<input name="id" type="number" min="1" required></label><button type="submit">Consultar movimiento</button></form><div id="movement-detail"></div>
     </div></section>
-    <section id="historial" class="view" hidden><div class="panel"><h2>Entradas y ventas registradas</h2>
-      <label>Tipo<select id="history-kind"></select></label><div id="history-table" class="table-wrap"></div><div id="history-detail"></div>
+    <section id="historial" class="view" hidden><div class="panel"><h2>Operaciones registradas</h2><p id="history-help"></p>
+      <div class="filters"><label>Buscar en la lista<input id="history-search" type="search" placeholder="Número, producto, proveedor o documento"></label><label>Tipo<select id="history-kind"></select></label></div><div id="history-table" class="table-wrap"></div>
+      <details class="advanced"><summary>Consultar una operación anterior por número</summary><form id="history-lookup" class="lookup"><label>Número de la entrada o venta del tipo seleccionado<input name="id" type="number" min="1" max="2147483647" step="1" required></label><button type="submit">Ver operación</button></form></details><div id="history-detail"></div>
     </div></section>
   </main>
 </body>
