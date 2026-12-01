@@ -1,14 +1,33 @@
 # AbarrotesControl
 
-Sistema de inventario para una tienda de abarrotes.
-Permite llevar el control de productos, entradas de mercadería,
-ventas y movimientos de stock desde una aplicación web.
+Sistema web de inventario desarrollado para una tienda de
+abarrotes. Su objetivo es facilitar el registro de productos,
+entradas de mercadería, ventas y el control del stock.
 
 ## Enlaces del proyecto
 
 - [Aplicación web en Azure](https://abarrotescontrol-api-dtahawe8gxbbbcdj.westus3-01.azurewebsites.net/)
 - [Swagger API REST](https://abarrotescontrol-api-dtahawe8gxbbbcdj.westus3-01.azurewebsites.net/swagger/index.html)
 - [Documentación OpenAPI](https://abarrotescontrol-api-dtahawe8gxbbbcdj.westus3-01.azurewebsites.net/openapi/v1.json)
+
+## Acceso al sistema
+
+Para probar el sistema no es necesario instalar ningún programa.
+Se puede ingresar directamente desde el enlace de Azure.
+
+Las credenciales de prueba se proporcionarán al docente
+de manera privada junto con la entrega del proyecto.
+
+El sistema cuenta con tres roles:
+
+| Rol | Funcionalidades |
+|---|---|
+| Administrador | Gestión de productos, usuarios e historial |
+| Almacén | Entradas de mercadería, ajustes de stock y alertas |
+| Vendedor | Registro de ventas y consulta de productos |
+
+Cada usuario tiene acceso a las funcionalidades correspondientes
+a su rol.
 
 ## Tecnologías utilizadas
 
@@ -37,23 +56,39 @@ ventas y movimientos de stock desde una aplicación web.
 | CU-07 | Ajustar stock |
 | CU-08 | Consultar historial de movimientos |
 
-## Arquitectura del proyecto
+## Arquitectura
 
-Se trabajó con el enfoque Database First y una arquitectura
-de cuatro capas.
+Se utilizó el enfoque Database First y una arquitectura
+de cuatro capas para organizar el proyecto.
 
-- AbarrotesControl.Core: entidades, interfaces y DTOs.
-- AbarrotesControl.Infrastructure: conexión a la base de datos,
-  repositorios y mapeos.
-- AbarrotesControl.Services: lógica de negocio y validaciones.
-- AbarrotesControl.Api: controladores, autenticación y frontend.
+- **Core:** entidades, interfaces, DTOs y excepciones.
+- **Infrastructure:** acceso a datos, repositorios y mapeos.
+- **Services:** lógica de negocio y validaciones.
+- **Api:** controladores, autenticación y frontend.
 
-El proyecto AbarrotesControl.Tests contiene las pruebas
-automatizadas del sistema.
+También se cuenta con el proyecto AbarrotesControl.Tests,
+destinado a las pruebas automatizadas.
+
+## Estructura del proyecto
+
+```text
+AbarrotesControl/
+├── AbarrotesControl.Api/
+├── AbarrotesControl.Core/
+├── AbarrotesControl.Infrastructure/
+├── AbarrotesControl.Services/
+├── AbarrotesControl.Tests/
+├── database/
+├── docs/
+├── postman/
+├── scripts/
+├── tests-web/
+└── README.md
+```
 
 ## Base de datos
 
-Se utiliza MySQL con las siguientes tablas:
+El sistema utiliza MySQL y está compuesto por diez tablas:
 
 - usuarios
 - categorias
@@ -70,26 +105,22 @@ Los scripts SQL se encuentran dentro del repositorio.
 
 ## API REST
 
-La API utiliza los cinco métodos HTTP:
+La API utiliza los siguientes métodos HTTP:
 
-| Método | Función |
+| Método | Descripción |
 |---|---|
-| GET | Consultar registros |
-| POST | Crear registros |
-| PUT | Actualizar registros |
+| GET | Consultar información |
+| POST | Registrar información |
+| PUT | Actualizar un registro |
 | PATCH | Actualizar campos específicos |
-| DELETE | Desactivar registros según las reglas del negocio |
+| DELETE | Desactivar registros según las reglas de negocio |
 
-Los endpoints se encuentran documentados en Swagger.
+Los endpoints y sus parámetros se encuentran documentados
+en Swagger.
 
-## Roles del sistema
-
-- Administrador: gestión de productos, usuarios e historial.
-- Almacén: registro de entradas, ajustes de stock y alertas.
-- Vendedor: registro de ventas y consulta de productos.
-
-El acceso a los endpoints se controla mediante JWT y los
-permisos correspondientes a cada rol.
+La autenticación se realiza mediante JWT. Para acceder
+a los endpoints protegidos se debe obtener un token
+mediante el endpoint POST /api/auth/login.
 
 ## Ejecución local
 
@@ -97,6 +128,7 @@ permisos correspondientes a cada rol.
 
 - .NET SDK 10
 - MySQL Server
+- MySQL Workbench
 - Visual Studio o Visual Studio Code
 - Git
 
@@ -107,59 +139,76 @@ git clone https://github.com/JoseCorralesAgreda/AbarrotesControl.git
 cd AbarrotesControl
 ```
 
-Importar los scripts correspondientes en MySQL y configurar
-la cadena de conexión ConnectionMySql y la clave Jwt:Key
-mediante secretos de usuario o variables de entorno.
+### Configurar la base de datos
 
-### Compilar el proyecto
+Importar los scripts SQL correspondientes en MySQL.
+
+Configurar la cadena de conexión ConnectionMySql y la
+clave Jwt:Key mediante secretos de usuario o variables
+de entorno.
+
+Las credenciales privadas no se incluyen en el repositorio.
+
+### Compilar
 
 ```bash
 dotnet restore
 dotnet build
 ```
 
-### Ejecutar la aplicación
+### Ejecutar
 
 ```bash
 dotnet run --project AbarrotesControl.Api
 ```
 
-Abrir la dirección indicada en la terminal.
-
-### Ejecutar las pruebas
-
-```bash
-dotnet test
-```
-
-Las pruebas de integración requieren una configuración
-de MySQL disponible para el entorno de pruebas.
+Abrir la dirección que aparece en la terminal.
 
 ## Pruebas
 
 El proyecto cuenta con pruebas unitarias, de integración
 y pruebas del frontend mediante Playwright.
 
-También se realizaron comprobaciones de los endpoints
-mediante solicitudes HTTP y Postman.
+Para ejecutar las pruebas de .NET:
 
-Los archivos relacionados con las pruebas se encuentran
-en el repositorio.
+```bash
+dotnet test
+```
+
+Las pruebas de integración requieren una instancia MySQL
+configurada para pruebas.
+
+También se realizaron pruebas de los endpoints mediante
+Postman y solicitudes HTTP.
+
+Los archivos y evidencias se encuentran en las carpetas
+docs, postman y tests-web.
 
 ## Despliegue
 
-La aplicación se encuentra publicada en Microsoft Azure
-mediante App Service.
+La aplicación fue desplegada en Microsoft Azure utilizando
+App Service con .NET 10.
 
-La base de datos MySQL está alojada en Railway y la conexión
-se realiza mediante TLS.
+La base de datos se encuentra alojada en Railway. Se
+migraron las diez tablas del sistema junto con sus datos.
 
-La cadena de conexión y la clave JWT se configuran mediante
-variables de entorno en Azure.
+| Componente | Servicio |
+|---|---|
+| Frontend | Azure App Service |
+| Backend | Azure App Service |
+| Base de datos | MySQL - Railway |
+| Seguridad | JWT |
+| Conexión a la base de datos | TLS |
 
-## Ramas
+La cadena de conexión y la clave JWT se administran
+mediante variables de entorno en Azure.
 
-- main: rama principal del repositorio.
+Se verificó el acceso público a la aplicación, el inicio
+de sesión, la consulta del inventario y el acceso a Swagger.
+
+## Ramas del repositorio
+
+- main: rama principal del proyecto.
 - proyecto-final: versión correspondiente a la entrega final.
 
 ## Integrantes
@@ -169,4 +218,6 @@ variables de entorno en Azure.
 
 Universidad Católica Boliviana
 
-Ingeniería de Sistemas - 2026
+Ingeniería de Sistemas
+
+Gestión 2026
